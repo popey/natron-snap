@@ -75,6 +75,21 @@ try:
                             assert time.monotonic() < deadline, 'Update prompt did not close after No'
                             time.sleep(0.2)
                         result['checks'].append('declined first-run update checks in owned profile')
+                    # The startup splash also matches Natron and disappears when
+                    # setup finishes. Resolve the managed editor afresh afterward.
+                    deadline = time.monotonic() + 30
+                    window = None
+                    while time.monotonic() < deadline:
+                        assert process.poll() is None, 'Application exited before editor readiness'
+                        for candidate in xdo('search', '--onlyvisible', '--name', '^Natron$', check=False).splitlines():
+                            kind = subprocess.run(['xprop', '-id', candidate, '_NET_WM_WINDOW_TYPE'], capture_output=True, text=True)
+                            if kind.returncode == 0 and '_NET_WM_WINDOW_TYPE_NORMAL' in kind.stdout:
+                                window = candidate
+                                break
+                        if window:
+                            break
+                        time.sleep(0.2)
+                    assert window, 'Managed editor window never appeared'
                     xdo('windowactivate', '--sync', window)
                     time.sleep(5)
                     assert not xdo('search', '--onlyvisible', '--name', '^Updates$', check=False), 'Update prompt persisted or reappeared'
