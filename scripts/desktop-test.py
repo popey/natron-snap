@@ -30,8 +30,10 @@ try:
     with tempfile.TemporaryDirectory(prefix='natron-desktop-check-', dir=Path.home()) as temporary:
         env = dict(os.environ, XDG_CONFIG_HOME=str(Path(temporary) / 'config'),
                    XDG_DATA_HOME=str(Path(temporary) / 'data'))
-        version = subprocess.check_output(['snap','run','natron','--version'], env=env, text=True, stderr=subprocess.STDOUT, timeout=30)
+        version_check = subprocess.run(['snap','run','natron','--version'], env=env, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=30)
+        version = version_check.stdout
         (results/'version.txt').write_text(version)
+        assert version_check.returncode == 0, f'Installed version check failed: {version}'
         actual = re.search(r'^Natron Version (\d+\.\d+(?:\.\d+)?)', version, re.M)
         expected = re.search(r"^version: ['\"]?(\d+\.\d+\.\d+)", Path('snap/snapcraft.yaml').read_text(), re.M)
         assert actual and expected, version
