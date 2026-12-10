@@ -1,6 +1,6 @@
 name: natron
 base: core24
-adopt-info: natron
+version: '2.5.0'
 summary: Natron
 description: |
   Open-source compositing software. Node-graph based. Similar in
@@ -13,28 +13,10 @@ platforms:
   amd64:
 
 parts:
-  build-trigger:
-    plugin: nil
-    source: https://github.com/NatronGitHub/Natron.git
   natron:
-    plugin: nil
-    override-build: |
-      set -xeu
-      echo "Get GitHub latest release..."
-      RELEASE=$(curl -sL https://api.github.com/repos/NatronGitHub/Natron/releases/latest)
-      VERSION=$(echo "$RELEASE" | jq -r '.tag_name' | tr -d 'v')
-      TAR_URL=$(echo "$RELEASE" | jq -r '.assets[] | select(.name | test("Linux-x86_64-no-installer\\.tar\\.xz$")) | .browser_download_url')
-      echo "Downloading Natron $VERSION from $TAR_URL"
-      wget --quiet "$TAR_URL" -O natron.tar.xz
-      unxz natron.tar.xz
-      tar xvf natron.tar --strip-components=1 -C $CRAFT_PART_INSTALL/
-      rm natron.tar
-      craftctl set version="$VERSION"
-    build-packages:
-      - curl
-      - wget
-      - jq
-      - xz-utils
+    plugin: dump
+    source: https://github.com/NatronGitHub/Natron/releases/download/v2.5.0/Natron-2.5.0-Linux-x86_64-no-installer.tar.xz
+    source-checksum: sha256/1b423f983e89f6e3811fdabcf08caced3367ca24568dfdfe48a3a86c1ae95fa1
     stage-packages:
       - libbsd0
       - libgomp1

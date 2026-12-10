@@ -1,0 +1,87 @@
+#!/usr/bin/env python3
+"""Require a rendered installed window, clean quit and reopening on X11."""
+import json
+import os
+from pathlib import Path
+import re
+import subprocess
+import tempfile
+import time
+from PIL import ImageGrab, ImageStat
+
+assert os.environ.get('NATRON_DISPOSABLE_TEST') == '1', 'Use a disposable test account'
+assert not (Path.home()/'snap/natron/current/.config').exists(), 'Refusing to use an existing profile'
+results = Path('test-results/desktop').resolve()
+results.mkdir(parents=True, exist_ok=True)
+result = {'passed': False, 'checks': []}
+
+def xdo(*args, check=True):
+    return subprocess.run(['xdotool', *args], capture_output=True, text=True, check=check).stdout.strip()
+
+try:
+    deadline = time.monotonic() + 15
+    while time.monotonic() < deadline:
+        ready = subprocess.run(['xprop', '-root', '_NET_SUPPORTED'], capture_output=True, text=True)
+        if '_NET_ACTIVE_WINDOW' in ready.stdout:
+            break
+        time.sleep(0.2)
+    else:
+        raise AssertionError('Window manager never became ready')
+    with tempfile.TemporaryDirectory(prefix='natron-desktop-check-', dir=Path.home()) as temporary:
+        env = dict(os.environ, XDG_CONFIG_HOME=str(Path(temporary) / 'config'),
+                   XDG_DATA_HOME=str(Path(temporary) / 'data'))
+        version = subprocess.check_output(['snap','run','natron','--version'], env=env, text=True, stderr=subprocess.STDOUT, timeout=30)
+        (results/'version.txt').write_text(version)
+        actual = re.search(r'^Natron Version (\d+\.\d+(?:\.\d+)?)', version, re.M)
+        expected = re.search(r"^version: ['\"]?(\d+\.\d+\.\d+)", Path('snap/snapcraft.yaml').read_text(), re.M)
+        assert actual and expected, version
+        normalize = lambda value: tuple((value.split('.')+['0']*3)[:3])
+        assert normalize(actual.group(1)) == normalize(expected.group(1)), version
+        result['checks'].append('installed application version matches recipe release')
+        for attempt in (1, 2):
+            with (results / f'launch-{attempt}.log').open('w') as log:
+                process = subprocess.Popen(['snap', 'run', 'natron'], env=env, stdout=log, stderr=subprocess.STDOUT)
+                try:
+                    deadline = time.monotonic() + 60
+                    window = None
+                    while time.monotonic() < deadline:
+                        assert process.poll() is None, f'Application exited: {process.returncode}'
+                        windows = xdo('search', '--onlyvisible', '--name', 'Natron', check=False)
+                        if windows:
+                            window = windows.splitlines()[-1]
+                            break
+                        time.sleep(0.25)
+                    assert window, 'Main window never appeared'
+                    xdo('windowactivate', '--sync', window)
+                    time.sleep(5)
+                    assert process.poll() is None, 'Application died after launch'
+                    xdo('windowsize', window, '1150', '800')
+                    xdo('windowmove', window, '20', '20')
+                    time.sleep(2)
+                    info = subprocess.check_output(['xwininfo', '-id', window], text=True)
+                    keys = ('Absolute upper-left X', 'Absolute upper-left Y', 'Width', 'Height')
+                    x, y, w, h = [int(re.search(re.escape(k)+r':\s*(-?\d+)', info).group(1)) for k in keys]
+                    shot = ImageGrab.grab(bbox=(x, y, x+w, y+h), xdisplay=os.environ['DISPLAY'])
+                    shot.save(results / f'window-{attempt}.png')
+                    assert w >= 800 and h >= 500, (w,h)
+                    assert max(ImageStat.Stat(shot.crop((40, 70, w-40, h-40)).convert('RGB')).stddev) > 5
+                    result['checks'].append(f'launch {attempt}: correct title, render and survive')
+                    xdo('key', '--clearmodifiers', 'alt+F4')
+                    assert process.wait(timeout=15) == 0, 'Unclean close'
+                    result['checks'].append(f'launch {attempt}: clean window close')
+                finally:
+                    if not result['passed'] and process.poll() is None:
+                        ImageGrab.grab(xdisplay=os.environ['DISPLAY']).save(results/f'desktop-{attempt}.png')
+                        (results/f'windows-{attempt}.txt').write_text(subprocess.check_output(['xwininfo','-root','-tree'],text=True))
+                    if process.poll() is None:
+                        process.terminate()
+                        try:
+                            process.wait(timeout=5)
+                        except subprocess.TimeoutExpired:
+                            process.kill()
+                            process.wait()
+            assert 'Traceback' not in (results / f'launch-{attempt}.log').read_text()
+        result['passed'] = True
+finally:
+    (results / 'result.json').write_text(json.dumps(result, indent=2)+'\n')
+print('Natron desktop checks passed')
