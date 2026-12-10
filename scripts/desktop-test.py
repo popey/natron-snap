@@ -106,6 +106,24 @@ try:
                     assert max(ImageStat.Stat(shot.crop((40, 70, w-40, h-40)).convert('RGB')).stddev) > 5
                     result['checks'].append(f'launch {attempt}: correct title, render and survive')
                     xdo('key', '--clearmodifiers', 'alt+F4')
+                    # The new, test-owned Untitled project is marked dirty by
+                    # Natron. Its close dialog defaults to Save; Tab selects
+                    # Discard. Never run this against an existing user profile.
+                    deadline = time.monotonic() + 15
+                    while process.poll() is None and time.monotonic() < deadline:
+                        discard = None
+                        for candidate in xdo('search', '--onlyvisible', '--name', '^Natron$', check=False).splitlines():
+                            props = subprocess.run(['xprop', '-id', candidate, '_NET_WM_WINDOW_TYPE', 'WM_TRANSIENT_FOR'], capture_output=True, text=True)
+                            if '_NET_WM_WINDOW_TYPE_DIALOG' in props.stdout and hex(int(window)) in props.stdout:
+                                discard = candidate
+                                break
+                        if discard:
+                            ImageGrab.grab(xdisplay=os.environ['DISPLAY']).save(results/f'close-dialog-{attempt}.png')
+                            xdo('windowactivate', '--sync', discard)
+                            xdo('key', '--clearmodifiers', 'Tab', 'space')
+                            result['checks'].append(f'launch {attempt}: discarded owned empty Untitled project')
+                            break
+                        time.sleep(0.2)
                     assert process.wait(timeout=15) == 0, 'Unclean close'
                     result['checks'].append(f'launch {attempt}: clean window close')
                 finally:
