@@ -56,10 +56,30 @@ try:
                             break
                         time.sleep(0.25)
                     assert window, 'Main window never appeared'
+                    # First-run update consent is modal; closing it is not quitting
+                    # the editor. Decline network update checks in this owned profile.
+                    if attempt == 1:
+                        deadline = time.monotonic() + 40
+                        while time.monotonic() < deadline:
+                            updates = xdo('search', '--onlyvisible', '--name', '^Updates$', check=False)
+                            if updates:
+                                xdo('windowactivate', '--sync', updates.splitlines()[-1])
+                                xdo('key', '--clearmodifiers', 'alt+n')
+                                break
+                            assert process.poll() is None, 'Application exited during setup'
+                            time.sleep(0.2)
+                        else:
+                            raise AssertionError('First-run update prompt did not appear')
+                        deadline = time.monotonic()+15
+                        while xdo('search', '--onlyvisible', '--name', '^Updates$', check=False):
+                            assert time.monotonic() < deadline, 'Update prompt did not close after No'
+                            time.sleep(0.2)
+                        result['checks'].append('declined first-run update checks in owned profile')
                     xdo('windowactivate', '--sync', window)
                     time.sleep(5)
+                    assert not xdo('search', '--onlyvisible', '--name', '^Updates$', check=False), 'Update prompt persisted or reappeared' 
                     assert process.poll() is None, 'Application died after launch'
-                    xdo('windowsize', window, '1150', '800')
+                    xdo('windowsize', window, '1200', '930')
                     xdo('windowmove', window, '20', '20')
                     time.sleep(2)
                     info = subprocess.check_output(['xwininfo', '-id', window], text=True)
