@@ -77,7 +77,7 @@ try:
                         result['checks'].append('declined first-run update checks in owned profile')
                     xdo('windowactivate', '--sync', window)
                     time.sleep(5)
-                    assert not xdo('search', '--onlyvisible', '--name', '^Updates$', check=False), 'Update prompt persisted or reappeared' 
+                    assert not xdo('search', '--onlyvisible', '--name', '^Updates$', check=False), 'Update prompt persisted or reappeared'
                     assert process.poll() is None, 'Application died after launch'
                     xdo('windowsize', window, '1200', '930')
                     xdo('windowmove', window, '20', '20')
