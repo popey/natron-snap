@@ -17,6 +17,11 @@ parts:
     plugin: dump
     source: https://github.com/NatronGitHub/Natron/releases/download/v2.5.0/Natron-2.5.0-Linux-x86_64-no-installer.tar.xz
     source-checksum: sha256/1b423f983e89f6e3811fdabcf08caced3367ca24568dfdfe48a3a86c1ae95fa1
+    # Keep bundled GLib/Qt libraries out of the GNOME extension's runtime paths.
+    organize:
+      '*': opt/natron/
+  runtime-libraries:
+    plugin: nil
     stage-packages:
       - libbsd0
       - libgomp1
@@ -43,7 +48,7 @@ parts:
 apps:
   natron:
     extensions: [ gnome ]
-    command: Natron
+    command: opt/natron/Natron
     plugs:
       - home
       - removable-media

@@ -33,7 +33,9 @@ try:
         version_check = subprocess.run(['snap','run','natron','--version'], env=env, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=30)
         version = version_check.stdout
         (results/'version.txt').write_text(version)
-        assert version_check.returncode == 0, f'Installed version check failed: {version}'
+        # Upstream 2.5.0 CLArgs::parse deliberately returns1 after --version.
+        assert version_check.returncode == 1, f'Unexpected version exit: {version}'
+        assert not any(text in version for text in ('undefined symbol:', 'symbol lookup error:', 'Failed to load module:')), version
         actual = re.search(r'^Natron Version (\d+\.\d+(?:\.\d+)?)', version, re.M)
         expected = re.search(r"^version: ['\"]?(\d+\.\d+\.\d+)", Path('snap/snapcraft.yaml').read_text(), re.M)
         assert actual and expected, version
