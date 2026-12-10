@@ -18,6 +18,22 @@ result = {'passed': False, 'checks': []}
 def xdo(*args, check=True):
     return subprocess.run(['xdotool', *args], capture_output=True, text=True, check=check).stdout.strip()
 
+def accept_appearance(attempt):
+    appearance = xdo('search', '--onlyvisible', '--name', '^Appearance$', check=False)
+    if not appearance:
+        return False
+    # This migration prompt can appear on reopening the owned fresh profile.
+    # No is its default button; retain the actual prompt before dismissing it.
+    ImageGrab.grab(xdisplay=os.environ['DISPLAY']).save(results/f'appearance-dialog-{attempt}.png')
+    xdo('windowactivate', '--sync', appearance.splitlines()[-1])
+    xdo('key', '--clearmodifiers', 'Return')
+    deadline = time.monotonic() + 15
+    while xdo('search', '--onlyvisible', '--name', '^Appearance$', check=False):
+        assert time.monotonic() < deadline, 'Appearance prompt did not close'
+        time.sleep(0.2)
+    result['checks'].append(f'launch {attempt}: kept existing appearance in owned profile')
+    return True
+
 try:
     deadline = time.monotonic() + 15
     while time.monotonic() < deadline:
@@ -81,9 +97,22 @@ try:
                     window = None
                     while time.monotonic() < deadline:
                         assert process.poll() is None, 'Application exited before editor readiness'
+                        if accept_appearance(attempt):
+                            continue
                         for candidate in xdo('search', '--onlyvisible', '--name', '^Natron$', check=False).splitlines():
-                            kind = subprocess.run(['xprop', '-id', candidate, '_NET_WM_WINDOW_TYPE'], capture_output=True, text=True)
-                            if kind.returncode == 0 and '_NET_WM_WINDOW_TYPE_NORMAL' in kind.stdout:
+                            kind = subprocess.run(['xprop', '-id', candidate, '_NET_WM_WINDOW_TYPE', 'WM_STATE'], capture_output=True, text=True)
+                            # Qt's override-redirect splash also advertises NORMAL.
+                            # Only the managed editor has the ICCCM Normal state.
+                            if kind.returncode != 0 or '_NET_WM_WINDOW_TYPE_NORMAL' not in kind.stdout or 'window state: Normal' not in kind.stdout:
+                                continue
+                            geometry = subprocess.run(['xwininfo', '-id', candidate], capture_output=True, text=True)
+                            if geometry.returncode != 0 or 'Override Redirect State: no' not in geometry.stdout:
+                                continue
+                            width = re.search(r'Width:\s*(\d+)', geometry.stdout)
+                            height = re.search(r'Height:\s*(\d+)', geometry.stdout)
+                            # The initial Qt splash can briefly be managed too.
+                            # Require the editor's minimum dimensions before resizing.
+                            if width and height and int(width.group(1)) >= 800 and int(height.group(1)) >= 500:
                                 window = candidate
                                 break
                         if window:
@@ -92,12 +121,15 @@ try:
                     assert window, 'Managed editor window never appeared'
                     xdo('windowactivate', '--sync', window)
                     time.sleep(5)
+                    accept_appearance(attempt)
                     assert not xdo('search', '--onlyvisible', '--name', '^Updates$', check=False), 'Update prompt persisted or reappeared'
                     assert process.poll() is None, 'Application died after launch'
                     xdo('windowsize', window, '1200', '930')
                     xdo('windowmove', window, '20', '20')
                     time.sleep(2)
                     info = subprocess.check_output(['xwininfo', '-id', window], text=True)
+                    (results/f'editor-{attempt}.txt').write_text(info + subprocess.check_output(['xprop', '-id', window, 'WM_STATE', '_NET_WM_WINDOW_TYPE'], text=True))
+                    assert 'Override Redirect State: no' in info, 'Selected an unmanaged splash instead of the editor'
                     keys = ('Absolute upper-left X', 'Absolute upper-left Y', 'Width', 'Height')
                     x, y, w, h = [int(re.search(re.escape(k)+r':\s*(-?\d+)', info).group(1)) for k in keys]
                     shot = ImageGrab.grab(bbox=(x, y, x+w, y+h), xdisplay=os.environ['DISPLAY'])
