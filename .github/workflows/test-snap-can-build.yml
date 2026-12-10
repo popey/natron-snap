@@ -30,7 +30,7 @@ jobs:
           SNAP_FILE: ${{ steps.build.outputs.snap }}
         run: |
           sudo apt-get update
-          sudo apt-get install -y xvfb openbox xdotool x11-utils python3-pil dbus-user-session
+          sudo apt-get install -y xvfb openbox xdotool wmctrl x11-utils python3-pil dbus-user-session
           sudo snap install --dangerous "$SNAP_FILE"
           sudo snap disconnect natron:network
           snap connections natron

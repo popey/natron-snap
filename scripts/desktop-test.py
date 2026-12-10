@@ -105,7 +105,9 @@ try:
                     assert w >= 800 and h >= 500, (w,h)
                     assert max(ImageStat.Stat(shot.crop((40, 70, w-40, h-40)).convert('RGB')).stddev) > 5
                     result['checks'].append(f'launch {attempt}: correct title, render and survive')
-                    xdo('key', '--clearmodifiers', 'alt+F4')
+                    # Ask the window manager to close this exact editor. Keyboard
+                    # focus may move while Qt restores its layout on reopening.
+                    subprocess.run(['wmctrl', '-ic', hex(int(window))], check=True)
                     # The new, test-owned Untitled project is marked dirty by
                     # Natron. Its close dialog defaults to Save; Tab selects
                     # Discard. Never run this against an existing user profile.
